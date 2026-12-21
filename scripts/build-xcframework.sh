@@ -178,13 +178,17 @@ EOF
 }
 
 write_modulemap() {
-  local modules_dir="$1"
-  cat > "${modules_dir}/module.modulemap" <<'EOF'
-framework module FFmpegAudio {
-    header "FFmpegAudio.h"
-    export *
-}
-EOF
+  local headers_dir="$1"
+  local modules_dir="$2"
+  {
+    echo 'framework module FFmpegAudio {'
+    echo '    header "FFmpegAudio.h"'
+    (cd "${headers_dir}" && find libavcodec libavformat libavutil libswresample -type f -name '*.h' | sort) | while IFS= read -r rel_path; do
+      echo "    textual header \"${rel_path}\""
+    done
+    echo '    export *'
+    echo '}'
+  } > "${modules_dir}/module.modulemap"
 }
 
 write_info_plist() {
@@ -265,7 +269,7 @@ create_ios_framework() {
   cp "${binary_path}" "${fw_dir}/FFmpegAudio"
   copy_and_rewrite_headers "${include_dir}" "${fw_dir}/Headers"
   write_umbrella_header "${fw_dir}/Headers"
-  write_modulemap "${fw_dir}/Modules"
+  write_modulemap "${fw_dir}/Headers" "${fw_dir}/Modules"
   write_info_plist "${fw_dir}/Info.plist" "${platform_name}" "${IOS_MIN_VERSION}"
 }
 
@@ -281,7 +285,7 @@ create_macos_framework() {
   install_name_tool -id "@rpath/FFmpegAudio.framework/Versions/A/FFmpegAudio" "${ver_dir}/FFmpegAudio"
   copy_and_rewrite_headers "${include_dir}" "${ver_dir}/Headers"
   write_umbrella_header "${ver_dir}/Headers"
-  write_modulemap "${ver_dir}/Modules"
+  write_modulemap "${ver_dir}/Headers" "${ver_dir}/Modules"
   write_info_plist "${ver_dir}/Resources/Info.plist" "MacOSX" "${MACOS_MIN_VERSION}"
 
   ln -s "A" "${fw_dir}/Versions/Current"
