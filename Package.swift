@@ -13,7 +13,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "FFmpegAudio",
-            path: "build/FFmpegAudio.xcframework"
+            url: "https://github.com/ginsudev/SwiftFFmpegAudio/releases/download/7.1.1-1/FFmpegAudio.xcframework.zip",
+            checksum: "7bea0fce3048a7cd0151d4f218dbc205336a224ffeefe92da6133a969c3384d5"
         ),
         .testTarget(
             name: "FFmpegAudioTests",
