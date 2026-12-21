@@ -1,0 +1,122 @@
+name: Build & Release FFmpegAudio
+
+on:
+  workflow_dispatch:
+    inputs:
+      ffmpeg_version:
+        description: "FFmpeg release version to build (e.g. 7.1.1)"
+        required: true
+        default: "7.1.1"
+        type: string
+      release_tag:
+        description: "Git tag / GitHub Release version (e.g. 7.1.1-1)"
+        required: true
+        default: "7.1.1-1"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build FFmpegAudio.xcframework
+        run: |
+          chmod +x scripts/build-xcframework.sh
+          ./scripts/build-xcframework.sh "${{ inputs.ffmpeg_version }}"
+
+      - name: Smoke test XCFramework
+        run: |
+          cat > Package.swift <<'EOF'
+          // swift-tools-version: 6.0
+          import PackageDescription
+
+          let package = Package(
+              name: "SwiftFFmpegAudio",
+              platforms: [.iOS(.v16), .macOS(.v13)],
+              products: [
+                  .library(
+                      name: "FFmpegAudio",
+                      targets: ["FFmpegAudio"]
+                  ),
+              ],
+              targets: [
+                  .binaryTarget(
+                      name: "FFmpegAudio",
+                      path: "build/FFmpegAudio.xcframework"
+                  ),
+                  .testTarget(
+                      name: "FFmpegAudioTests",
+                      dependencies: ["FFmpegAudio"]
+                  ),
+              ]
+          )
+          EOF
+          swift test
+
+      - name: Update Package.swift with release URL and checksum
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          CHECKSUM="$(cat build/checksum.txt)"
+          cat > Package.swift <<EOF
+          // swift-tools-version: 6.0
+          import PackageDescription
+
+          let package = Package(
+              name: "SwiftFFmpegAudio",
+              platforms: [.iOS(.v16), .macOS(.v13)],
+              products: [
+                  .library(
+                      name: "FFmpegAudio",
+                      targets: ["FFmpegAudio"]
+                  ),
+              ],
+              targets: [
+                  .binaryTarget(
+                      name: "FFmpegAudio",
+                      url: "https://github.com/${REPO}/releases/download/${RELEASE_TAG}/FFmpegAudio.xcframework.zip",
+                      checksum: "${CHECKSUM}"
+                  ),
+                  .testTarget(
+                      name: "FFmpegAudioTests",
+                      dependencies: ["FFmpegAudio"]
+                  ),
+              ]
+          )
+          EOF
+
+      - name: Commit Package.swift, tag, and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FFMPEG_VERSION: ${{ inputs.ffmpeg_version }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          CHECKSUM="$(cat build/checksum.txt)"
+          ZIP_SIZE="$(du -h build/FFmpegAudio.xcframework.zip | awk '{print $1}')"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add Package.swift
+          if ! git diff --cached --quiet; then
+            git commit -m "Release ${RELEASE_TAG} (FFmpeg ${FFMPEG_VERSION})"
+            git push origin HEAD:main
+          fi
+
+          git tag -f "${RELEASE_TAG}"
+          git push -f origin "${RELEASE_TAG}"
+
+          gh release create "${RELEASE_TAG}" \
+            build/FFmpegAudio.xcframework.zip \
+            --title "SwiftFFmpegAudio ${RELEASE_TAG}" \
+            --notes "Stripped audio-only dynamic \`FFmpegAudio.xcframework\` built from FFmpeg **${FFMPEG_VERSION}** (LGPLv2.1+).
+
+          - **Slices:** iOS (\`arm64\`), iOS Simulator (\`arm64\` + \`x86_64\`), macOS (\`arm64\` + \`x86_64\`)
+          - **Archive size:** ${ZIP_SIZE}
+          - **SHA-256:** \`${CHECKSUM}\`"

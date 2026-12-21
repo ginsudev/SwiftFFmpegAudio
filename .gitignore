@@ -1,0 +1,5 @@
+.build/
+.build-ffmpeg/
+build/
+.DS_Store
+.swiftpm/
